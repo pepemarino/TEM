@@ -398,14 +398,7 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
-/.vs/JobBank/DesignTimeBuild/.dtbcache.v2
 
 # Ignore build outputs (all projects)
 **/bin/
 **/obj/
-
-# Ignore sensitive local VS settings
-Properties/launchSettings.json
-/JobBank.csproj.user
-/.github
-/TokenAnalystics/.github
