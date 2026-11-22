@@ -1,0 +1,36 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.14.37531.7
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TokenAnalystics", "TokenAnalystics\TokenAnalystics.csproj", "{F12F0AEC-E072-E7CF-F12C-4ECBEC0F40DF}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RoslynFileWalker", "RoslynFileWalker\RoslynFileWalker.csproj", "{98CCD81C-B15A-4FBF-A131-52DC818F0C5F}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution Items", "{8EC462FD-D22E-90A8-E5CE-7E832BA40C5D}"
+	ProjectSection(SolutionItems) = preProject
+		.gitignore = .gitignore
+	EndProjectSection
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{F12F0AEC-E072-E7CF-F12C-4ECBEC0F40DF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F12F0AEC-E072-E7CF-F12C-4ECBEC0F40DF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F12F0AEC-E072-E7CF-F12C-4ECBEC0F40DF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F12F0AEC-E072-E7CF-F12C-4ECBEC0F40DF}.Release|Any CPU.Build.0 = Release|Any CPU
+		{98CCD81C-B15A-4FBF-A131-52DC818F0C5F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{98CCD81C-B15A-4FBF-A131-52DC818F0C5F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{98CCD81C-B15A-4FBF-A131-52DC818F0C5F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{98CCD81C-B15A-4FBF-A131-52DC818F0C5F}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {7E1F8225-0F08-4510-9D9E-B4938B97CB6F}
+	EndGlobalSection
+EndGlobal
