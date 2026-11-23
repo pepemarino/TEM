@@ -402,3 +402,4 @@ FodyWeavers.xsd
 # Ignore build outputs (all projects)
 **/bin/
 **/obj/
+/.github/copilot-instructions.md

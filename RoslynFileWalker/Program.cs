@@ -7,30 +7,119 @@ using Microsoft.ML.Tokenizers;
 
 MSBuildLocator.RegisterDefaults();
 
-string csprojPath = @"D:\ASP.NET Tests\JobBank\JobBank.Services\JobBank.Services.csproj";
+
 var tokenizer = TiktokenTokenizer.CreateForModel("gpt-4o");
 
-var graph = await RoslynGraphBuilder.BuildAsync(csprojPath, tokenizer);
-
-Console.WriteLine($"Indexed {graph.Nodes.Count} source methods.\n");
-
-// Compare top 5 methods: Contract-only vs. Full Concrete Implementation traversal
-foreach (var item in graph.Nodes.Values
-    .Select(n => new
-    {
-        Node = n,
-        ContractTokens = graph.GetTransitiveTokenCost(n.Id, resolveInterfaces: false),
-        ConcreteTokens = graph.GetTransitiveTokenCost(n.Id, resolveInterfaces: true)
-    })
-    .OrderByDescending(x => x.ConcreteTokens)
-    .Take(5))
+while (true)
 {
-    int diExpansion = item.ConcreteTokens - item.ContractTokens;
+    Console.WriteLine("Enter the path to a .csproj file (or 'exit' to quit):");
+    string csprojPath = Console.ReadLine()?.Trim() ?? string.Empty;
+    if (csprojPath == "exit")
+        break;
 
-    Console.WriteLine($"{item.Node.Id}");
-    Console.WriteLine($"  Direct Tokens:              {item.Node.TokenCount}");
-    Console.WriteLine($"  Transitive (Contract-Only): {item.ContractTokens}");
-    Console.WriteLine($"  Transitive (Concrete DI):   {item.ConcreteTokens} (+{diExpansion} via implementations)\n");
+    if (string.IsNullOrWhiteSpace(csprojPath))
+    {
+        Console.ForegroundColor = ConsoleColor.Red;
+        Console.WriteLine("Path cannot be empty. Please try again.");
+        Console.ResetColor();
+        continue;
+    }
+
+    if (!File.Exists(csprojPath) || !csprojPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+    {
+        Console.ForegroundColor = ConsoleColor.Red;
+        Console.WriteLine("Invalid .csproj path. Please try again.");
+        Console.ResetColor();
+        continue;
+    }
+
+    Console.ResetColor();
+    Console.ForegroundColor = ConsoleColor.Cyan;
+    Console.WriteLine("\n===========================================================================================");
+    Console.WriteLine($"      Token Analysis for Project: {csprojPath}");
+    Console.WriteLine("============================================================================================");
+
+    try
+    {
+        using CancellationTokenSource cancellationTokenSource = new();
+
+        Task progressTask = ShowProgressAsync(cancellationTokenSource.Token);
+
+        try
+        {
+            await DoWorkAsync(tokenizer, csprojPath);
+        }
+        finally
+        {
+            cancellationTokenSource.Cancel();
+
+            try
+            {
+                await progressTask;
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected when progress output is cancelled.
+            }
+        }
+
+        Console.Write("\nPress any key to continue ...");
+        Console.ReadKey();
+        Console.Clear();
+    }
+    catch (Exception ex)
+    {
+        Console.ForegroundColor = ConsoleColor.Red;
+        Console.WriteLine($"Error: {ex.Message}");
+        Console.ResetColor();
+    }
+}
+
+static async Task ShowProgressAsync(CancellationToken cancellationToken)
+{
+    Console.Write("Processing... ");
+
+    try
+    {
+        while (true)
+        {
+            Console.Write("*");
+            await Task.Delay(200, cancellationToken);
+        }
+    }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+        // Normal completion.
+    }
+}
+
+static async Task DoWorkAsync(TiktokenTokenizer tokenizer, string csprojPath)
+{
+    Console.ResetColor();
+    Console.ForegroundColor = ConsoleColor.Green;
+
+    var graph = await RoslynGraphBuilder.BuildAsync(csprojPath, tokenizer);
+
+    Console.WriteLine($"\n\nIndexed {graph.Nodes.Count} source methods.\n");
+
+    // Compare top 5 methods: Contract-only vs. Full Concrete Implementation traversal
+    foreach (var item in graph.Nodes.Values
+        .Select(n => new
+        {
+            Node = n,
+            ContractTokens = graph.GetTransitiveTokenCost(n.Id, resolveInterfaces: false),
+            ConcreteTokens = graph.GetTransitiveTokenCost(n.Id, resolveInterfaces: true)
+        })
+        .OrderByDescending(x => x.ConcreteTokens)
+        .Take(5))
+    {
+        int diExpansion = item.ConcreteTokens - item.ContractTokens;
+
+        Console.WriteLine($"{item.Node.Id}");
+        Console.WriteLine($"  Direct Tokens:              {item.Node.TokenCount}");
+        Console.WriteLine($"  Transitive (Contract-Only): {item.ContractTokens}");
+        Console.WriteLine($"  Transitive (Concrete DI):   {item.ConcreteTokens} (+{diExpansion} via implementations)\n");
+    }
 }
 
 public record MethodNode(string Id, string FilePath, int TokenCount)
