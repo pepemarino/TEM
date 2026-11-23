@@ -4,133 +4,173 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FindSymbols;
 using Microsoft.CodeAnalysis.MSBuild;
 using Microsoft.ML.Tokenizers;
+using System.Collections.Generic;
+using System.Text;
 
 MSBuildLocator.RegisterDefaults();
 
-
+string? inputPath = string.Empty;
 var tokenizer = TiktokenTokenizer.CreateForModel("gpt-4o");
 
 while (true)
 {
-    Console.WriteLine("Enter the path to a .csproj file (or 'exit' to quit):");
-    string csprojPath = Console.ReadLine()?.Trim() ?? string.Empty;
-    if (csprojPath == "exit")
+    Console.Clear();
+    Console.ForegroundColor = ConsoleColor.Cyan;
+    Console.WriteLine("==================================================");
+    Console.WriteLine("        File Walker & TEM Sequence Analyzer       ");
+    Console.WriteLine("==================================================");
+    Console.ResetColor();
+    Console.WriteLine("Enter path to .sln or .csproj (or 'exit'): ");
+
+    inputPath = (Console.ReadLine() ?? string.Empty).Trim().Trim('"');
+    if (inputPath.Equals("exit", StringComparison.OrdinalIgnoreCase))
         break;
 
-    if (string.IsNullOrWhiteSpace(csprojPath))
+    if (!File.Exists(inputPath))
     {
-        Console.ForegroundColor = ConsoleColor.Red;
-        Console.WriteLine("Path cannot be empty. Please try again.");
-        Console.ResetColor();
+        Console.WriteLine("File does not exist. Press any key to continue...");
+        Console.ReadKey();
         continue;
     }
 
-    if (!File.Exists(csprojPath) || !csprojPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
-    {
-        Console.ForegroundColor = ConsoleColor.Red;
-        Console.WriteLine("Invalid .csproj path. Please try again.");
-        Console.ResetColor();
-        continue;
-    }
-
-    Console.ResetColor();
-    Console.ForegroundColor = ConsoleColor.Cyan;
-    Console.WriteLine("\n===========================================================================================");
-    Console.WriteLine($"      Token Analysis for Project: {csprojPath}");
-    Console.WriteLine("============================================================================================");
+    using var cts = new CancellationTokenSource();
+    var progressTask = ShowProgressAsync(cts.Token);
 
     try
     {
-        using CancellationTokenSource cancellationTokenSource = new();
+        var graph = await RoslynGraphBuilder.BuildAsync(inputPath, tokenizer);
+        cts.Cancel();
+        await progressTask;
 
-        Task progressTask = ShowProgressAsync(cancellationTokenSource.Token);
-
-        try
-        {
-            await DoWorkAsync(tokenizer, csprojPath);
-        }
-        finally
-        {
-            cancellationTokenSource.Cancel();
-
-            try
-            {
-                await progressTask;
-            }
-            catch (OperationCanceledException)
-            {
-                // Expected when progress output is cancelled.
-            }
-        }
-
-        Console.Write("\nPress any key to continue ...");
-        Console.ReadKey();
         Console.Clear();
+        Console.WriteLine($"Indexed {graph.Nodes.Count} source methods across {graph.ProjectCount} project(s).\n");
+
+        // 1. Show Top 5 Heaviest Methods
+        foreach (var item in graph.Nodes.Values
+            .Select(n => new
+            {
+                Node = n,
+                ContractTokens = graph.GetTransitiveTokenCost(n.Id, resolveInterfaces: false),
+                ConcreteTokens = graph.GetTransitiveTokenCost(n.Id, resolveInterfaces: true)
+            })
+            .OrderByDescending(x => x.ConcreteTokens)
+            .Take(5))
+        {
+            int diExpansion = item.ConcreteTokens - item.ContractTokens;
+
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine($"{item.Node.Id}");
+            Console.WriteLine($"  Direct Tokens:              {item.Node.TokenCount}");
+            Console.WriteLine($"  Transitive (Contract-Only): {item.ContractTokens}");
+            Console.WriteLine($"  Transitive (Concrete DI):   {item.ConcreteTokens} (+{diExpansion} via implementations)\n");
+            Console.ResetColor();
+        }
+
+        // 2. Interactive Sequence Diagram Generator for Any Method
+        await RunInteractiveDiagramInspectorAsync(graph);
     }
     catch (Exception ex)
     {
+        cts.Cancel();
+        await progressTask;
         Console.ForegroundColor = ConsoleColor.Red;
-        Console.WriteLine($"Error: {ex.Message}");
+        Console.WriteLine($"\nError: {ex.Message}");
+        Console.ResetColor();
+        Console.WriteLine("Press any key to continue...");
+        Console.ReadKey();
+    }
+}
+
+static async Task RunInteractiveDiagramInspectorAsync(SymbolGraph graph)
+{
+    while (true)
+    {
+        Console.ForegroundColor = ConsoleColor.Yellow;
+        Console.WriteLine("--------------------------------------------------");
+        Console.WriteLine("Enter a method name to generate its Mermaid Sequence Diagram");
+        Console.WriteLine("(or press Enter to load another solution/project):");
+        Console.ResetColor();
+
+        string query = (Console.ReadLine() ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(query))
+            break;
+
+        var matches = graph.Nodes.Values
+            .Where(n => n.Id.Contains(query, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (matches.Count == 0)
+        {
+            Console.WriteLine($"No methods matched '{query}'.\n");
+            continue;
+        }
+
+        MethodNode selected = matches[0];
+        if (matches.Count > 1)
+        {
+            Console.WriteLine($"\nFound {matches.Count} matches:");
+            for (int i = 0; i < Math.Min(matches.Count, 10); i++)
+            {
+                Console.WriteLine($"  [{i + 1}] {matches[i].Id}");
+            }
+            Console.Write("Select number (default 1): ");
+            if (int.TryParse(Console.ReadLine(), out int choice) && choice >= 1 && choice <= matches.Count)
+            {
+                selected = matches[choice - 1];
+            }
+        }
+
+        int contract = graph.GetTransitiveTokenCost(selected.Id, resolveInterfaces: false);
+        int concrete = graph.GetTransitiveTokenCost(selected.Id, resolveInterfaces: true);
+
+        Console.ForegroundColor = ConsoleColor.Cyan;
+        Console.WriteLine($"\nRoot: {selected.Id}");
+        Console.WriteLine($"Contract Tokens: {contract} | Concrete DI Tokens: {concrete}\n");
+        Console.ResetColor();
+
+        string mermaid = graph.GenerateMermaidSequenceDiagram(selected.Id, resolveInterfaces: true);
+        Console.WriteLine(mermaid);
+
+        string outFile = $"sequence_{SanitizeFileName(selected.MethodName)}.mmd";
+        await File.WriteAllTextAsync(outFile, mermaid);
+        Console.ForegroundColor = ConsoleColor.Green;
+        Console.WriteLine($"Saved Mermaid diagram to: {Path.GetFullPath(outFile)}\n");
         Console.ResetColor();
     }
 }
 
-static async Task ShowProgressAsync(CancellationToken cancellationToken)
-{
-    Console.Write("Processing... ");
+static string SanitizeFileName(string name) =>
+    string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
 
-    try
+static async Task ShowProgressAsync(CancellationToken token)
+{
+    int counter = 0;
+    string[] spinner = ["|", "/", "-", "\\"];
+    Console.Write("Loading workspace & building symbol graph ");
+    while (!token.IsCancellationRequested)
     {
-        while (true)
-        {
-            Console.Write("*");
-            await Task.Delay(200, cancellationToken);
-        }
+        Console.Write($"\b{spinner[counter++ % spinner.Length]}");
+        try { await Task.Delay(150, token); }
+        catch (TaskCanceledException) { break; }
     }
-    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-    {
-        // Normal completion.
-    }
+    Console.WriteLine("\b Done!");
 }
 
-static async Task DoWorkAsync(TiktokenTokenizer tokenizer, string csprojPath)
+public record MethodNode(
+    string Id,
+    string ContainingType,
+    string MethodName,
+    string FilePath,
+    int TokenCount)
 {
-    Console.ResetColor();
-    Console.ForegroundColor = ConsoleColor.Green;
-
-    var graph = await RoslynGraphBuilder.BuildAsync(csprojPath, tokenizer);
-
-    Console.WriteLine($"\n\nIndexed {graph.Nodes.Count} source methods.\n");
-
-    // Compare top 5 methods: Contract-only vs. Full Concrete Implementation traversal
-    foreach (var item in graph.Nodes.Values
-        .Select(n => new
-        {
-            Node = n,
-            ContractTokens = graph.GetTransitiveTokenCost(n.Id, resolveInterfaces: false),
-            ConcreteTokens = graph.GetTransitiveTokenCost(n.Id, resolveInterfaces: true)
-        })
-        .OrderByDescending(x => x.ConcreteTokens)
-        .Take(5))
-    {
-        int diExpansion = item.ConcreteTokens - item.ContractTokens;
-
-        Console.WriteLine($"{item.Node.Id}");
-        Console.WriteLine($"  Direct Tokens:              {item.Node.TokenCount}");
-        Console.WriteLine($"  Transitive (Contract-Only): {item.ContractTokens}");
-        Console.WriteLine($"  Transitive (Concrete DI):   {item.ConcreteTokens} (+{diExpansion} via implementations)\n");
-    }
-}
-
-public record MethodNode(string Id, string FilePath, int TokenCount)
-{
-    public HashSet<string> Calls { get; } = [];
+    public List<string> Calls { get; } = [];
     public HashSet<string> ImplementedBy { get; } = [];
 }
 
 public class SymbolGraph
 {
     public Dictionary<string, MethodNode> Nodes { get; } = [];
+    public int ProjectCount { get; set; }
 
     public int GetTransitiveTokenCost(string rootId, bool resolveInterfaces = true)
     {
@@ -146,7 +186,7 @@ public class SymbolGraph
 
             totalTokens += node.TokenCount;
 
-            foreach (string calleeId in node.Calls)
+            foreach (string calleeId in node.Calls.Distinct())
             {
                 if (!visited.Contains(calleeId))
                     queue.Enqueue(calleeId);
@@ -164,107 +204,158 @@ public class SymbolGraph
 
         return totalTokens;
     }
-}
 
-public static class RoslynGraphBuilder
-{
-    public static async Task<SymbolGraph> BuildAsync(string csprojPath, Tokenizer tokenizer)
+    public string GenerateMermaidSequenceDiagram(string rootId, bool resolveInterfaces = true)
     {
-        using var workspace = MSBuildWorkspace.Create();
-        var project = await workspace.OpenProjectAsync(csprojPath);
-        _ = await project.GetCompilationAsync()
-            ?? throw new InvalidOperationException("Failed to compile project.");
+        var sb = new StringBuilder();
+        sb.AppendLine("sequenceDiagram");
+        sb.AppendLine("    autonumber");
 
-        var graph = new SymbolGraph();
-        var implementationCache = new Dictionary<string, List<string>>();
+        if (!Nodes.TryGetValue(rootId, out var rootNode))
+            return sb.ToString();
 
-        foreach (var document in project.Documents)
+        sb.AppendLine($"    Note over {rootNode.ContainingType}: Root: {rootNode.MethodName}() [{rootNode.TokenCount} direct tokens]");
+
+        HashSet<string> activeStack = [];
+        AppendSequenceCalls(rootNode, sb, activeStack, resolveInterfaces);
+
+        return sb.ToString();
+    }
+
+    private void AppendSequenceCalls(
+        MethodNode caller,
+        StringBuilder sb,
+        HashSet<string> activeStack,
+        bool resolveInterfaces)
+    {
+        if (!activeStack.Add(caller.Id))
+            return;
+
+        // Preserve chronological call order from the method body
+        foreach (string targetId in caller.Calls.Distinct())
         {
-            if (document.FilePath is null || document.FilePath.Contains(@"\obj\"))
+            if (!Nodes.TryGetValue(targetId, out var target))
                 continue;
 
-            var syntaxRoot = await document.GetSyntaxRootAsync();
-            var semanticModel = await document.GetSemanticModelAsync();
-            if (syntaxRoot is null || semanticModel is null)
-                continue;
+            sb.AppendLine($"    {caller.ContainingType}->>+{target.ContainingType}: {target.MethodName}() [{target.TokenCount} tok]");
+            AppendSequenceCalls(target, sb, activeStack, resolveInterfaces);
+            sb.AppendLine($"    {target.ContainingType}-->>-{caller.ContainingType}: return");
 
-            var methods = syntaxRoot.DescendantNodes().OfType<MethodDeclarationSyntax>();
-            foreach (var methodSyntax in methods)
+            // Expand concrete DI implementations if target is an interface/abstract method
+            if (resolveInterfaces && target.ImplementedBy.Count > 0)
             {
-                if (semanticModel.GetDeclaredSymbol(methodSyntax) is not IMethodSymbol methodSymbol)
-                    continue;
-
-                string callerId = methodSymbol.OriginalDefinition.ToDisplayString();
-                int tokenCount = tokenizer.CountTokens(methodSyntax.ToFullString());
-
-                if (!graph.Nodes.TryGetValue(callerId, out var callerNode))
+                foreach (string implId in target.ImplementedBy)
                 {
-                    callerNode = new MethodNode(callerId, document.FilePath, tokenCount);
-                    graph.Nodes[callerId] = callerNode;
-                }
-
-                // If this declaration is itself an interface/abstract method, resolve its implementations
-                if (IsAbstractOrInterface(methodSymbol))
-                {
-                    var implIds = await GetImplementationIdsAsync(methodSymbol, project.Solution, implementationCache);
-                    foreach (string implId in implIds)
-                    {
-                        callerNode.ImplementedBy.Add(implId);
-                    }
-                }
-
-                // Walk all invocations inside this method
-                var invocations = methodSyntax.DescendantNodes().OfType<InvocationExpressionSyntax>();
-                foreach (var invocation in invocations)
-                {
-                    var symbolInfo = semanticModel.GetSymbolInfo(invocation);
-                    var targetSymbol = symbolInfo.Symbol as IMethodSymbol
-                        ?? symbolInfo.CandidateSymbols.OfType<IMethodSymbol>().FirstOrDefault();
-
-                    // Ignore external DLLs (BCL / NuGet) — keep only in-source symbols
-                    if (targetSymbol is null || !targetSymbol.Locations.Any(l => l.IsInSource))
+                    if (!Nodes.TryGetValue(implId, out var impl))
                         continue;
 
-                    var originalTarget = targetSymbol.OriginalDefinition;
-                    string targetId = originalTarget.ToDisplayString();
-                    callerNode.Calls.Add(targetId);
-
-                    // Link interface/abstract targets to their concrete implementations
-                    if (IsAbstractOrInterface(originalTarget))
-                    {
-                        var implIds = await GetImplementationIdsAsync(originalTarget, project.Solution, implementationCache);
-                        foreach (string implId in implIds)
-                        {
-                            callerNode.Calls.Add(implId);
-                        }
-                    }
+                    sb.AppendLine($"    {target.ContainingType}->>+{impl.ContainingType}: [DI] {impl.MethodName}() [{impl.TokenCount} tok]");
+                    AppendSequenceCalls(impl, sb, activeStack, resolveInterfaces);
+                    sb.AppendLine($"    {impl.ContainingType}-->>-{target.ContainingType}: return");
                 }
             }
         }
 
+        activeStack.Remove(caller.Id);
+    }
+}
+
+public static class RoslynGraphBuilder
+{
+    public static async Task<SymbolGraph> BuildAsync(string path, Tokenizer tokenizer)
+    {
+        using var workspace = MSBuildWorkspace.Create();
+        var graph = new SymbolGraph();
+        var implementationCache = new Dictionary<string, List<string>>();
+
+        IEnumerable<Project> projects;
+        Solution solution;
+
+        if (path.EndsWith(".sln", StringComparison.OrdinalIgnoreCase))
+        {
+            solution = await workspace.OpenSolutionAsync(path);
+            projects = solution.Projects;
+        }
+        else
+        {
+            var project = await workspace.OpenProjectAsync(path);
+            solution = project.Solution;
+            projects = [project];
+        }
+        var projectList = projects.ToList();
+        graph.ProjectCount = projectList.Count;
+        foreach (var project in projectList)
+        {
+            _ = await project.GetCompilationAsync();
+            foreach (var document in project.Documents)
+            {
+                if (document.FilePath is null || document.FilePath.Contains(@"\obj"))
+                    continue;
+                var syntaxRoot = await document.GetSyntaxRootAsync();
+                var semanticModel = await document.GetSemanticModelAsync();
+                if (syntaxRoot is null || semanticModel is null)
+                    continue;
+                var methods = syntaxRoot.DescendantNodes().OfType<MethodDeclarationSyntax>();
+                foreach (var methodSyntax in methods)
+                {
+                    if (semanticModel.GetDeclaredSymbol(methodSyntax) is not IMethodSymbol methodSymbol)
+                        continue;
+                    var originalCaller = methodSymbol.OriginalDefinition;
+                    string callerId = originalCaller.ToDisplayString();
+                    int tokenCount = tokenizer.CountTokens(methodSyntax.ToFullString());
+                    if (!graph.Nodes.TryGetValue(callerId, out var callerNode))
+                    {
+                        callerNode = new MethodNode(
+                        callerId,
+                        originalCaller.ContainingType?.Name ?? "Global",
+                        originalCaller.Name,
+                        document.FilePath,
+                        tokenCount);
+                        graph.Nodes[callerId] = callerNode;
+                    }
+                    // Resolve implementations if this declaration is an interface or abstract method
+                    if (IsAbstractOrInterface(originalCaller))
+                    {
+                        var implIds = await GetImplementationIdsAsync(originalCaller, solution, implementationCache);
+                        foreach (string implId in implIds)
+                        {
+                            callerNode.ImplementedBy.Add(implId);
+                        }
+                    }
+                    // Walk invocations in chronological source order
+                    var invocations = methodSyntax.DescendantNodes().OfType<InvocationExpressionSyntax>();
+                    foreach (var invocation in invocations)
+                    {
+                        var symbolInfo = semanticModel.GetSymbolInfo(invocation);
+                        var targetSymbol = symbolInfo.Symbol as IMethodSymbol
+                        ?? symbolInfo.CandidateSymbols.OfType<IMethodSymbol>().FirstOrDefault();
+                        if (targetSymbol is null || !targetSymbol.Locations.Any(l => l.IsInSource))
+                            continue;
+                        string targetId = targetSymbol.OriginalDefinition.ToDisplayString();
+                        callerNode.Calls.Add(targetId);
+                    }
+                }
+            }
+        }
         return graph;
     }
-
     private static bool IsAbstractOrInterface(IMethodSymbol symbol) =>
-        symbol.ContainingType?.TypeKind == TypeKind.Interface || symbol.IsAbstract;
-
+    symbol.ContainingType?.TypeKind == TypeKind.Interface || symbol.IsAbstract;
     private static async Task<List<string>> GetImplementationIdsAsync(
-        IMethodSymbol symbol,
-        Solution solution,
-        Dictionary<string, List<string>> cache)
+    IMethodSymbol symbol,
+    Solution solution,
+    Dictionary<string, List<string>> cache)
     {
         string key = symbol.ToDisplayString();
         if (cache.TryGetValue(key, out var cached))
             return cached;
-
         var implementations = await SymbolFinder.FindImplementationsAsync(symbol, solution);
         var ids = implementations
-            .OfType<IMethodSymbol>()
-            .Where(m => m.Locations.Any(l => l.IsInSource))
-            .Select(m => m.OriginalDefinition.ToDisplayString())
-            .Distinct()
-            .ToList();
-
+        .OfType<IMethodSymbol>()
+        .Where(m => m.Locations.Any(l => l.IsInSource))
+        .Select(m => m.OriginalDefinition.ToDisplayString())
+        .Distinct()
+        .ToList();
         cache[key] = ids;
         return ids;
     }
