@@ -3,8 +3,8 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FindSymbols;
 using Microsoft.CodeAnalysis.MSBuild;
+using Microsoft.Extensions.Configuration;
 using Microsoft.ML.Tokenizers;
-using System.Collections.Generic;
 using System.Text;
 
 MSBuildLocator.RegisterDefaults();
@@ -262,6 +262,42 @@ public class SymbolGraph
 
 public static class RoslynGraphBuilder
 {
+    static IConfiguration? Config = new ConfigurationBuilder()
+        .AddJsonFile("appsettings.json", optional: true, reloadOnChange: true)
+        .Build();
+
+    private static bool? continueOnError;
+
+    private static bool ContinueOnErrorSetting
+    {
+        get
+        {
+            if (continueOnError.HasValue)
+            {
+                return continueOnError.Value;
+            }
+
+            if (Config is null)
+            {
+                continueOnError = false;
+                return continueOnError.Value;
+            }
+
+            string? value = Config["walker:continueOnError"];
+
+            if (bool.TryParse(value, out bool parsedValue))
+            {
+                continueOnError = parsedValue;
+            }
+            else
+            {
+                continueOnError = false;
+            }
+
+            return continueOnError.Value;
+        }
+    }
+
     public static async Task<SymbolGraph> BuildAsync(string path, Tokenizer tokenizer)
     {
         using var workspace = MSBuildWorkspace.Create();
@@ -282,27 +318,88 @@ public static class RoslynGraphBuilder
             solution = project.Solution;
             projects = [project];
         }
+
         var projectList = projects.ToList();
+
         graph.ProjectCount = projectList.Count;
+
+        Compilation? compilation = null;
+
         foreach (var project in projectList)
         {
-            _ = await project.GetCompilationAsync();
+            try
+            {
+                compilation = await project.GetCompilationAsync();
+
+                if (compilation is null)
+                {
+                    Console.ForegroundColor = ConsoleColor.Red;
+                    Console.WriteLine($"Failed to compile project: {project.Name}");
+                    Console.ResetColor();
+                    continue;
+                }
+
+                if (ContinueOnErrorSetting)
+                {
+                    var errors = compilation
+                    .GetDiagnostics()
+                    .Where(d => d.Severity == DiagnosticSeverity.Error);
+
+                    if (errors.Any())
+                    {
+                        Console.ForegroundColor = ConsoleColor.Yellow;
+                        Console.WriteLine($"Project '{project.Name}' contains {errors.Count()} compilation error(s).");
+                        Console.ResetColor();
+
+                        foreach (var diagnostic in errors.Take(10))
+                        {
+                            Console.WriteLine($"  {diagnostic}");
+                        }
+
+                        if (errors.Count() > 10)
+                        {
+                            Console.WriteLine($"  ...and {errors.Count() - 10} more.");
+                        }
+
+                        //  skip this project
+                        continue;
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Console.ForegroundColor = ConsoleColor.Yellow;
+                Console.WriteLine(
+                    $"Unable to compile project '{project.Name}': {ex.Message}... skiping.");
+                Console.ResetColor();
+
+                continue;
+            }
+
             foreach (var document in project.Documents)
             {
                 if (document.FilePath is null || document.FilePath.Contains(@"\obj"))
                     continue;
+
                 var syntaxRoot = await document.GetSyntaxRootAsync();
                 var semanticModel = await document.GetSemanticModelAsync();
+
                 if (syntaxRoot is null || semanticModel is null)
                     continue;
-                var methods = syntaxRoot.DescendantNodes().OfType<MethodDeclarationSyntax>();
-                foreach (var methodSyntax in methods)
+
+                foreach (var methodSyntax in syntaxRoot.DescendantNodes().OfType<MethodDeclarationSyntax>())
                 {
                     if (semanticModel.GetDeclaredSymbol(methodSyntax) is not IMethodSymbol methodSymbol)
                         continue;
+
                     var originalCaller = methodSymbol.OriginalDefinition;
                     string callerId = originalCaller.ToDisplayString();
                     int tokenCount = tokenizer.CountTokens(methodSyntax.ToFullString());
+
                     if (!graph.Nodes.TryGetValue(callerId, out var callerNode))
                     {
                         callerNode = new MethodNode(
@@ -313,6 +410,7 @@ public static class RoslynGraphBuilder
                         tokenCount);
                         graph.Nodes[callerId] = callerNode;
                     }
+
                     // Resolve implementations if this declaration is an interface or abstract method
                     if (IsAbstractOrInterface(originalCaller))
                     {
@@ -322,6 +420,7 @@ public static class RoslynGraphBuilder
                             callerNode.ImplementedBy.Add(implId);
                         }
                     }
+
                     // Walk invocations in chronological source order
                     var invocations = methodSyntax.DescendantNodes().OfType<InvocationExpressionSyntax>();
                     foreach (var invocation in invocations)
@@ -339,24 +438,27 @@ public static class RoslynGraphBuilder
         }
         return graph;
     }
+
     private static bool IsAbstractOrInterface(IMethodSymbol symbol) =>
-    symbol.ContainingType?.TypeKind == TypeKind.Interface || symbol.IsAbstract;
-    private static async Task<List<string>> GetImplementationIdsAsync(
-    IMethodSymbol symbol,
-    Solution solution,
-    Dictionary<string, List<string>> cache)
+        symbol.ContainingType?.TypeKind == TypeKind.Interface || symbol.IsAbstract;
+
+    private static async Task<List<string>> GetImplementationIdsAsync(IMethodSymbol symbol, Solution solution, Dictionary<string, List<string>> cache)
     {
         string key = symbol.ToDisplayString();
+
         if (cache.TryGetValue(key, out var cached))
             return cached;
+
         var implementations = await SymbolFinder.FindImplementationsAsync(symbol, solution);
         var ids = implementations
-        .OfType<IMethodSymbol>()
-        .Where(m => m.Locations.Any(l => l.IsInSource))
-        .Select(m => m.OriginalDefinition.ToDisplayString())
-        .Distinct()
-        .ToList();
+            .OfType<IMethodSymbol>()
+            .Where(m => m.Locations.Any(l => l.IsInSource))
+            .Select(m => m.OriginalDefinition.ToDisplayString())
+            .Distinct()
+            .ToList();
+
         cache[key] = ids;
+
         return ids;
     }
 }

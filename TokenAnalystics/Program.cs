@@ -38,12 +38,19 @@ partial class Program
             }
             Console.ResetColor();
 
-            Console.WriteLine($"{test.OriginalDescriptor} (gpt-4o / gpt-4):  {origModern} / {origLegacy}");
-            Console.WriteLine($"{test.ComparedToDescriptor} (gpt-4o / gpt-4): {optModern} / {optLegacy}");
+            if (origModern > 0 && origLegacy > 0)
+                Console.WriteLine($"{test.OriginalDescriptor} (gpt-4o / gpt-4):  {origModern} / {origLegacy}");
+            
+            if (optModern > 0 && optLegacy > 0)
+                Console.WriteLine($"{test.ComparedToDescriptor} (gpt-4o / gpt-4): {optModern} / {optLegacy}");
 
             Console.ForegroundColor = ConsoleColor.Green;
-            Console.WriteLine($"\nTokens Saved (gpt-4o):           {savedModern}");
-            Console.WriteLine($"Context Reduction (gpt-4o):      {pctModern:F2}% (vs {pctLegacy:F2}% on gpt-4)");
+
+            if (optModern > 0 && optLegacy > 0)
+                Console.WriteLine($"\nTokens Saved (gpt-4o):           {savedModern}");
+
+            if (optModern > 0)
+                Console.WriteLine($"Context Reduction (gpt-4o):      {pctModern:F2}% (vs {pctLegacy:F2}% on gpt-4)");
             Console.ResetColor();
             Console.WriteLine();
         }
