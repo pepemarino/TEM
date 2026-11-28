@@ -150,8 +150,14 @@ static async Task ShowProgressAsync(CancellationToken token)
     while (!token.IsCancellationRequested)
     {
         Console.Write($"\b{spinner[counter++ % spinner.Length]}");
-        try { await Task.Delay(150, token); }
-        catch (TaskCanceledException) { break; }
+        try 
+        { 
+            await Task.Delay(150, token);
+        }
+        catch (TaskCanceledException) 
+        { 
+            break; 
+        }
     }
     Console.WriteLine("\b Done!");
 }
@@ -266,35 +272,35 @@ public static class RoslynGraphBuilder
         .AddJsonFile("appsettings.json", optional: true, reloadOnChange: true)
         .Build();
 
-    private static bool? continueOnError;
+    private static bool? skipOnError;
 
-    private static bool ContinueOnErrorSetting
+    private static bool SkipOnErrorSetting
     {
         get
         {
-            if (continueOnError.HasValue)
+            if (skipOnError.HasValue)
             {
-                return continueOnError.Value;
+                return skipOnError.Value;
             }
 
             if (Config is null)
             {
-                continueOnError = false;
-                return continueOnError.Value;
+                skipOnError = false;
+                return skipOnError.Value;
             }
 
-            string? value = Config["walker:continueOnError"];
+            string? value = Config["walker:skipOnError"];
 
             if (bool.TryParse(value, out bool parsedValue))
             {
-                continueOnError = parsedValue;
+                skipOnError = parsedValue;
             }
             else
             {
-                continueOnError = false;
+                skipOnError = false;
             }
 
-            return continueOnError.Value;
+            return skipOnError.Value;
         }
     }
 
@@ -339,7 +345,7 @@ public static class RoslynGraphBuilder
                     continue;
                 }
 
-                if (ContinueOnErrorSetting)
+                if (SkipOnErrorSetting)
                 {
                     var errors = compilation
                     .GetDiagnostics()
@@ -361,7 +367,7 @@ public static class RoslynGraphBuilder
                             Console.WriteLine($"  ...and {errors.Count() - 10} more.");
                         }
 
-                        //  skip this project
+                        // skip this project
                         continue;
                     }
                 }
