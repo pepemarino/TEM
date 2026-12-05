@@ -30,14 +30,13 @@ What is the actual execution path behind an interface call?
 
 ## Configuration ##
 
-Create an appsettings.json file:
-
-{
-  "walker": {
-    "assembly": "RoslynFileWalker",
-    "class": "RoslynFileWalker.Walker",
-    "skipOnError": false
-  }
+Create an appsettings.json file:\
+{\
+      "walker": {\
+        "assembly": "RoslynFileWalker",\
+        "class": "RoslynFileWalker.Walker",\
+        "skipOnError": false\
+      }\
 }
 
 ### Settings ###
@@ -53,14 +52,14 @@ Access to the source code being analyzed
 
 NuGet dependencies include:
 
-Microsoft.Build.Locator
-Microsoft.CodeAnalysis
-Microsoft.CodeAnalysis.CSharp
-Microsoft.CodeAnalysis.MSBuild
-Microsoft.CodeAnalysis.Workspaces
-Microsoft.CodeAnalysis.FindSymbols
-Microsoft.ML.Tokenizers
-Microsoft.Extensions.Configuration
+Microsoft.Build.Locator\
+Microsoft.CodeAnalysis\
+Microsoft.CodeAnalysis.CSharp\
+Microsoft.CodeAnalysis.MSBuild\
+Microsoft.CodeAnalysis.Workspaces\
+Microsoft.CodeAnalysis.FindSymbols\
+Microsoft.ML.Tokenizers\
+Microsoft.Extensions.Configuration\
 
 ## Usage ##
 
