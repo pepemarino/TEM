@@ -215,7 +215,7 @@ Results depend on successful Roslyn compilation.
 
 ## Output Philosophy ##
 
-The goal of this tool is not to measure runtime performance.
+The goal of this tool is not to measure runtime performance. It was originally created to analyze tokens entering a context-window of AI. 
 
 It measures architectural expansion: how much source code becomes reachable when a method is selected as the root of analysis.
 
