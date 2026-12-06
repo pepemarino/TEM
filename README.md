@@ -92,14 +92,14 @@ MyNamespace.OrderService.ProcessOrder()
 
 Two dependency models are calculated:
 
-# Contract-Only #
+### Contract-Only ###
 
 Counts dependencies exactly as declared.
 
 Controller
    -> IService
 
-# Concrete DI Expansion #
+### Concrete DI Expansion ###
 
 Traverses all known implementations.
 
@@ -112,7 +112,7 @@ Controller
 
 This often reveals substantial hidden expansion caused by dependency injection.
 
-### Sequence Diagram Generation ###
+## Sequence Diagram Generation ##
 
 After indexing, enter a method name:
 
@@ -148,13 +148,13 @@ Dependency injection expansions
 Token counts per call
 
 ## How It Works ##
-# 1. Workspace Loading #
+### 1. Workspace Loading ###
 
 The tool loads a solution or project using:
 
 MSBuildWorkspace
 
-# 2. Symbol Discovery #
+### 2. Symbol Discovery ###
 
 Roslyn discovers:
 
@@ -164,7 +164,7 @@ Interfaces
 Abstract members
 Invocation relationships
 
-# 3. Token Counting #
+### 3. Token Counting ###
 
 Each method body is tokenized using:
 
@@ -173,7 +173,7 @@ TiktokenTokenizer.CreateForModel("gpt-4o")
 
 This produces a token count that approximates the cost of including that method in an LLM context window.
 
-# 4. Dependency Expansion #
+### 4. Dependency Expansion ###
 
 The graph is traversed recursively.
 
@@ -181,30 +181,30 @@ When enabled, interface and abstract methods are expanded through:
 
 SymbolFinder.FindImplementationsAsync(...)
 
-# 5. Graph Analysis #
+### 5. Graph Analysis ###
 
 The analyzer computes a transitive closure over the call graph and sums token costs across reachable nodes.
 
 ## Typical Use Cases ##
-# Large Language Model Context Analysis #
+### Large Language Model Context Analysis ###
 
 Understand how much source code may be pulled into an AI context when reasoning about a method.
 
-# Dependency Injection Audits #
+### Dependency Injection Audits###
 
 Reveal hidden complexity introduced by service abstractions.
 
-# Architecture Reviews #
+### Architecture Reviews ###
 
 Identify methods with unexpectedly large dependency surfaces.
 
-# Refactoring Candidates #
+### Refactoring Candidates ###
 
 Find methods that accumulate excessive transitive cost and may benefit from decomposition.
 
-# TEM Research #
+### TEM Research ###
 
-Support Token Expansion Mapping investigations by quantifying architectural amplification effects.
+Support Token Economy Management investigations by quantifying architectural amplification effects.
 
 ## Limitations ##
 Only source-available methods are analyzed.
