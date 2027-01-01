@@ -23,10 +23,10 @@ Modern applications often appear simple at the API or service-contract level whi
 
 This tool helps answer questions such as:
 
-Why is a request consuming more tokens than expected?
-Which methods contribute most to context size?
-How much expansion occurs when concrete implementations are considered?
-What is the actual execution path behind an interface call?
+- Why is a request consuming more tokens than expected?
+- Which methods contribute most to context size?
+- How much expansion occurs when concrete implementations are considered?
+- What is the actual execution path behind an interface call?
 
 ## Configuration ##
 
