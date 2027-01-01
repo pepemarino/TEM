@@ -227,4 +227,4 @@ MIT License
 
 ## Acknowledgements ##
 
-Built on top of the Roslyn compiler platform and inspired by investigations into Token Expansion Mapping (TEM), dependency injection visibility, and source-level architectural analysis.
+Built on top of the Roslyn compiler platform and inspired by investigations into Token Economy Management (TEM), dependency injection visibility, and source-level architectural analysis.
